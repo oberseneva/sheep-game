@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#365b36">
+<title>Собери стадо — Кастилия-Ла-Манча</title>
+<style>
+:root{--cream:#f8e7c1;--brown:#75452d;--dark:#49301f;--gold:#e8bd79}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#365b36;font-family:Georgia,serif;touch-action:none;user-select:none}
+#game{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.hud{position:fixed;z-index:5;top:calc(env(safe-area-inset-top) + 10px);left:10px;right:10px;display:flex;align-items:center;gap:7px;pointer-events:none}
+.panel,.round{pointer-events:auto;background:linear-gradient(#fff0d0,#edca8d);border:4px solid #9a6037;border-radius:20px;box-shadow:0 5px 0 #673d28,0 8px 14px #1c2a1c66;color:var(--dark);font-weight:bold}
+.panel{padding:9px 11px;font-size:clamp(16px,4.2vw,22px);display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;flex:1;white-space:nowrap}
+#count{font-size:1.08em}.timer{flex:0 0 auto;min-width:104px;justify-content:center;font-variant-numeric:tabular-nums}
+.round{width:49px;height:49px;border-radius:50%;font-size:24px;flex:0 0 auto}
+.controls{position:fixed;z-index:6;left:14px;bottom:calc(env(safe-area-inset-bottom) + 16px);width:164px;height:154px;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(2,1fr);gap:7px}
+.controls button{border:4px solid #9a6037;border-radius:18px;background:linear-gradient(#fff0d0,#edca8d);box-shadow:0 5px 0 #673d28;color:#49301f;font-size:27px;font-weight:bold;touch-action:none}
+.controls button:active,.controls button.down{transform:translateY(3px);box-shadow:0 2px 0 #673d28;background:#e6bd7e}
+.up{grid-column:2;grid-row:1}.left{grid-column:1;grid-row:2}.down{grid-column:2;grid-row:2}.right{grid-column:3;grid-row:2}
+.tip{position:fixed;z-index:5;right:12px;bottom:calc(env(safe-area-inset-bottom) + 18px);width:min(48vw,260px);padding:11px 12px;background:#fff0d4ed;border:3px solid #9a6037;border-radius:17px;box-shadow:0 5px 0 #673d28;color:#543723;text-align:center;font-size:clamp(12px,3.2vw,16px);line-height:1.22}
+.tip strong{display:block;font-size:1.08em;margin-bottom:4px}
+#status{position:fixed;z-index:5;left:50%;top:calc(env(safe-area-inset-top) + 75px);transform:translateX(-50%);padding:5px 10px;border-radius:12px;background:#243a2dcc;color:#fff4d8;font:13px Arial,sans-serif;white-space:nowrap;pointer-events:none}
+.overlay{position:fixed;inset:0;z-index:10;display:none;align-items:center;justify-content:center;background:#18201899;padding:20px}
+.dialog{width:min(90vw,390px);background:#fff0d4;border:5px solid #9a6037;border-radius:24px;padding:24px;text-align:center;color:#49301f;box-shadow:0 8px 0 #673d28}
+.dialog h1{font-size:30px;margin:0 0 10px}.dialog p{font-size:18px;line-height:1.35}
+.dialog button{border:0;border-radius:14px;background:#a65d35;color:#fff4d9;font-weight:bold;font-size:19px;padding:13px 25px;box-shadow:0 4px 0 #713d29}
+@media (min-width:700px){.controls{left:24px;bottom:24px}.tip{right:24px;bottom:24px;width:260px}.hud{left:24px;right:24px;top:20px}.panel{font-size:24px}}
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Игровое поле: собери овец в загон"></canvas>
+<div class="hud">
+ <div class="panel"><span>Собери стадо!</span><span id="count">0/6</span></div>
+ <div class="panel timer">⌛ <span id="clock">01:30</span></div>
+ <button class="round" id="help" aria-label="Помощь">?</button>
+ <button class="round" id="pause" aria-label="Пауза">Ⅱ</button>
+</div>
+<div id="status">Удерживай стрелки, чтобы двигаться</div>
+<div class="controls" aria-label="Сенсорное управление">
+ <button class="up" data-dir="up" aria-label="Вверх">▲</button>
+ <button class="left" data-dir="left" aria-label="Влево">◀</button>
+ <button class="down" data-dir="down" aria-label="Вниз">▼</button>
+ <button class="right" data-dir="right" aria-label="Вправо">▶</button>
+</div>
+<div class="tip" id="tip"><strong>Загоняй овечек!</strong>Подходи к овце с противоположной от загона стороны и направляй её в светлый круг.</div>
+<div class="overlay" id="overlay"><div class="dialog"><h1 id="resultTitle"></h1><p id="resultText"></p><button id="again">Играть ещё</button></div></div>
+<script>
+(()=>{
+'use strict';
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d',{alpha:false});
+const $=id=>document.getElementById(id);
+const images={};
+const files={bg:'assets/pasture.webp',sheep:'assets/sheep-front.png',sheepSide:'assets/sheep-34.png',boy:'assets/shepherd-front.png',boySide:'assets/shepherd-34.png'};
+let imagesReady=false,loadErrors=[];
+const W=900,H=1350;
+const pen={x:450,y:635,rx:160,ry:125};
+let sheep=[],player={},held={up:false,down:false,left:false,right:false};
+let paused=false,ended=false,remaining=90,elapsed=0,nextEscape=18,got=0,last=0,sceneScale=1,offsetX=0,offsetY=0;
+function loadImage(key,src){return new Promise(resolve=>{const im=new Image();im.onload=()=>{images[key]=im;resolve(true)};im.onerror=()=>{loadErrors.push(src);resolve(false)};im.src=src;});}
+function resize(){const dpr=Math.min(window.devicePixelRatio||1,2);canvas.width=Math.round(innerWidth*dpr);canvas.height=Math.round(innerHeight*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);const sx=innerWidth/W,sy=innerHeight/H;sceneScale=Math.max(sx,sy);offsetX=(innerWidth-W*sceneScale)/2;offsetY=(innerHeight-H*sceneScale)/2;}
+function screenToGame(x,y){return {x:(x-offsetX)/sceneScale,y:(y-offsetY)/sceneScale}}
+function drawBackground(){if(!images.bg)return;const im=images.bg;const scale=Math.max(W/im.width,H/im.height);const sw=W/scale,sh=H/scale;const sx=(im.width-sw)*.5,sy=(im.height-sh)*.5;ctx.drawImage(im,sx,sy,sw,sh,0,0,W,H);}
+function makeSheep(i){const spots=[ [230,330],[670,310],[220,720],[680,770],[300,1030],[600,1060] ];const p=spots[i];return {x:p[0],y:p[1],vx:0,vy:0,phase:i*1.7,state:'free',warn:0,herded:0,inside:0,wander:0,tx:p[0],ty:p[1]};}
+function reset(){sheep=Array.from({length:6},(_,i)=>makeSheep(i));player={x:450,y:950,vx:0,vy:0,dir:1,phase:0};held={up:false,down:false,left:false,right:false};paused=false;ended=false;remaining=90;elapsed=0;nextEscape=18;got=0;$('overlay').style.display='none';$('pause').textContent='Ⅱ';$('tip').innerHTML='<strong>Загоняй овечек!</strong>Подходи к овце с противоположной от загона стороны и направляй её в светлый круг.';updateHud();last=performance.now();}
+function updateHud(){$('count').textContent=got+'/6';const s=Math.ceil(remaining);$('clock').textContent='0'+Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+function inPen(s){const dx=(s.x-pen.x)/pen.rx,dy=(s.y-pen.y)/pen.ry;return dx*dx+dy*dy<.78;}
+function finish(win){ended=true;$('resultTitle').textContent=win?'Стадо собрано!':'Время вышло!';$('resultText').textContent=win?'Отличная работа! Все шесть овечек в загоне.':'Не всё стадо удалось собрать. Попробуй ещё раз!';$('overlay').style.display='flex';clearHeld();}
+function randomWander(s){const a=Math.random()*Math.PI*2,r=170+Math.random()*180;s.tx=Math.max(100,Math.min(800,pen.x+Math.cos(a)*r));s.ty=Math.max(170,Math.min(1180,pen.y+Math.sin(a)*r));s.wander=1.5+Math.random()*2.5;}
+function tick(dt){if(paused||ended||!imagesReady)return;remaining=Math.max(0,remaining-dt);elapsed+=dt;
+ const dx=(held.right?1:0)-(held.left?1:0),dy=(held.down?1:0)-(held.up?1:0),len=Math.hypot(dx,dy)||1;
+ player.vx=dx/len*250;player.vy=dy/len*250;player.x=Math.max(75,Math.min(825,player.x+player.vx*dt));player.y=Math.max(160,Math.min(1240,player.y+player.vy*dt));if(dx)player.dir=Math.sign(dx);player.phase+=dt*9;
+ for(const s of sheep){s.phase+=dt*5;s.warn=Math.max(0,s.warn-dt);
+  if(s.state==='pen'){s.vx*=.82;s.vy*=.82;continue;}
+  const d=dist(s,player);let ax=0,ay=0;
+  if(d<185){const awayX=s.x-player.x,awayY=s.y-player.y,n=Math.hypot(awayX,awayY)||1;const force=(185-d)/185;s.vx+=(awayX/n)*430*force*dt;s.vy+=(awayY/n)*430*force*dt;s.herded=2.2;s.warn=.5;}
+  else{s.wander-=dt;if(s.wander<=0)randomWander(s);const wx=s.tx-s.x,wy=s.ty-s.y,wn=Math.hypot(wx,wy)||1;ax=(wx/wn)*22;ay=(wy/wn)*22;s.vx+=ax*dt;s.vy+=ay*dt;}
+  s.herded=Math.max(0,s.herded-dt);
+  // Mild damping; no invisible attraction to the pen.
+  s.vx*=Math.pow(.985,dt*60);s.vy*=Math.pow(.985,dt*60);
+  const speed=Math.hypot(s.vx,s.vy),max=d<185?210:48;if(speed>max){s.vx=s.vx/speed*max;s.vy=s.vy/speed*max;}
+  s.x+=s.vx*dt;s.y+=s.vy*dt;
+  if(s.x<80){s.x=80;s.vx=Math.abs(s.vx)*.6;}if(s.x>820){s.x=820;s.vx=-Math.abs(s.vx)*.6;}if(s.y<160){s.y=160;s.vy=Math.abs(s.vy)*.6;}if(s.y>1240){s.y=1240;s.vy=-Math.abs(s.vy)*.6;}
+  if(inPen(s)&&s.herded>0){s.inside+=dt;if(s.inside>=.65){s.state='pen';s.x=pen.x+(Math.random()-.5)*150;s.y=pen.y+(Math.random()-.5)*100;s.vx=s.vy=0;s.warn=0;s.inside=0;got++;updateHud();if(got===6){finish(true);return;}}}else{s.inside=0;}
+ }
+ if(elapsed>=nextEscape){const penned=sheep.filter(s=>s.state==='pen');if(penned.length){const s=penned[Math.floor(Math.random()*penned.length)];s.state='free';s.x=pen.x+(Math.random()-.5)*100;s.y=pen.y+(Math.random()-.5)*70;const a=Math.random()*Math.PI*2;s.vx=Math.cos(a)*150;s.vy=Math.sin(a)*150;s.herded=0;s.inside=0;s.warn=2.5;got--;updateHud();$('tip').innerHTML='<strong>Овечка убегает!</strong>Поймай её снова и верни в круг.';}
+ nextEscape+=15+Math.random()*5;}
+ if(remaining<=0){remaining=0;updateHud();finish(false);} }
+function drawSprite(im,x,y,w,h,flip=false,bob=0){if(!im)return;ctx.save();ctx.translate(x,y+bob);if(flip)ctx.scale(-1,1);ctx.drawImage(im,-w/2,-h/2,w,h);ctx.restore();}
+function render(){const cw=innerWidth,ch=innerHeight;ctx.fillStyle='#496d3d';ctx.fillRect(0,0,cw,ch);ctx.save();ctx.translate(offsetX,offsetY);ctx.scale(sceneScale,sceneScale);drawBackground();
+ // The target is deliberately visible, but it does not capture sheep on its own.
+ ctx.save();ctx.strokeStyle='rgba(255,235,170,.92)';ctx.lineWidth=5;ctx.setLineDash([15,12]);ctx.beginPath();ctx.ellipse(pen.x,pen.y,pen.rx,pen.ry,0,0,Math.PI*2);ctx.stroke();ctx.restore();
+ const actors=[...sheep.map(s=>({kind:'sheep',obj:s,y:s.y})),{kind:'boy',obj:player,y:player.y}].sort((a,b)=>a.y-b.y);
+ for(const a of actors){if(a.kind==='sheep'){const s=a.obj;const moving=Math.hypot(s.vx,s.vy)>24;const im=moving?images.sheepSide:images.sheep;const w=s.state==='pen'?105:118,h=s.state==='pen'?105:116;ctx.fillStyle='#35251d55';ctx.beginPath();ctx.ellipse(s.x,s.y+48,38,10,0,0,Math.PI*2);ctx.fill();drawSprite(im,s.x,s.y,w,h,s.vx< -5,moving?Math.sin(s.phase*1.6)*2:Math.sin(s.phase*.6));if(s.warn>0){ctx.fillStyle='#fff0a0';ctx.font='bold 34px Georgia';ctx.fillText('!',s.x+35,s.y-55);}}
+ else{const moving=Math.hypot(player.vx,player.vy)>0;ctx.fillStyle='#35251d55';ctx.beginPath();ctx.ellipse(player.x,player.y+58,30,9,0,0,Math.PI*2);ctx.fill();drawSprite(player.dir<0?images.boySide:images.boy,player.x,player.y,118,145,player.dir<0,moving?Math.sin(player.phase)*2:0);}}
+ ctx.restore();}
+function frame(t){const dt=Math.min(.04,(t-last)/1000||0);last=t;tick(dt);render();requestAnimationFrame(frame);}
+function setDir(dir,on,btn){held[dir]=on;if(btn)btn.classList.toggle('down',on);}
+function clearHeld(){Object.keys(held).forEach(k=>setDir(k,false));document.querySelectorAll('[data-dir]').forEach(b=>b.classList.remove('down'));}
+document.querySelectorAll('[data-dir]').forEach(btn=>{const dir=btn.dataset.dir;btn.addEventListener('pointerdown',e=>{e.preventDefault();try{btn.setPointerCapture(e.pointerId);}catch(_){}setDir(dir,true,btn);});const off=e=>{if(e)e.preventDefault();setDir(dir,false,btn);};['pointerup','pointercancel','lostpointercapture'].forEach(ev=>btn.addEventListener(ev,off));});
+window.addEventListener('keydown',e=>{const map={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'};if(map[e.key]){e.preventDefault();setDir(map[e.key],true);}});window.addEventListener('keyup',e=>{const map={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'};if(map[e.key])setDir(map[e.key],false);});window.addEventListener('blur',clearHeld);document.addEventListener('visibilitychange',()=>{if(document.hidden)clearHeld();});
+$('pause').addEventListener('click',()=>{if(ended)return;paused=!paused;$('pause').textContent=paused?'▶':'Ⅱ';});$('help').addEventListener('click',()=>{$('tip').innerHTML='<strong>Как играть</strong>Управляй пастушком стрелками. Подходи к овечке с дальней от круга стороны, чтобы она побежала от тебя в круг. Сама по себе овца не засчитывается.';});$('again').addEventListener('click',reset);
+window.addEventListener('resize',resize);resize();reset();
+Promise.all(Object.entries(files).map(([k,p])=>loadImage(k,p))).then(results=>{imagesReady=results.every(Boolean);if(!imagesReady){$('status').textContent='Ошибка загрузки: '+loadErrors.join(', ');$('status').style.background='#9b2e24';}else{$('status').textContent='Коснись стрелок и удерживай для движения';setTimeout(()=>$('status').style.display='none',4500);}});
+requestAnimationFrame(t=>{last=t;frame(t);});
+})();
+</script>
+</body>
+</html>
